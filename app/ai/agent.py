@@ -2,6 +2,7 @@ import logging
 import re
 
 from pydantic_ai import Agent, ModelRetry, RunContext
+from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
 
@@ -23,9 +24,11 @@ Steps:
 4. When the customer reports a problem with a paddle board or a shelf, fill in issue.
    Ask for the order number, the board size or model, and part numbers when they are missing.
    For a slow leak, explain the valve check unless the customer already did it.
-5. Never promise a refund, a shipment, a replacement, a date, or a call. A colleague arranges those.
-   Set promises_an_action to true if your reply promises one anyway.
-6. Set action to escalate when an escalation rule applies.
+5. Never promise a refund, a shipment, a replacement, a date, or a call, even conditionally
+   or by saying a colleague will do it. When details are missing, ask for them without
+   describing or promising the eventual remedy. Set promises_an_action based on your reply.
+6. Set action to escalate when an escalation rule applies, not merely because a colleague
+   would later arrange a remedy.
 
 Reply rules:
 - Write in the language of the customer's latest message.
@@ -72,4 +75,14 @@ def check_reply(ctx: RunContext[None], output: AgentReply) -> AgentReply:
 
 def write_reply(thread: str, section: str) -> AgentReply:
     prompt = f"Section picked by the classifier: {section}\n\n{thread}"
-    return support_agent.run_sync(prompt).output
+    result = support_agent.run_sync(prompt)
+    # ponytail: Retry one flagged draft; repeated promises remain escalated by decide().
+    if result.output.action == "reply" and result.output.promises_an_action:
+        try:
+            result = support_agent.run_sync(
+                "Rewrite your draft without promising an action; answer the original customer message.",
+                message_history=result.all_messages(),
+            )
+        except (ModelAPIError, UnexpectedModelBehavior):
+            logger.warning("Could not rewrite flagged reply; escalating", exc_info=True)
+    return result.output

@@ -1,3 +1,5 @@
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from pydantic_evals import Case, Dataset
@@ -37,6 +39,24 @@ dataset = Dataset(
     evaluators=[SectionMatches(), ActionMatches()],
 )
 
+
+async def evaluate():
+    # ponytail: One worker keeps shared async clients on one loop; use an async pipeline for parallelism.
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        loop = asyncio.get_running_loop()
+
+        async def run_on_worker(email: str) -> Decision:
+            return await loop.run_in_executor(executor, run_pipeline, email)
+
+        return await dataset.evaluate(run_on_worker, max_concurrency=1)
+
+
 if __name__ == "__main__":
-    report = dataset.evaluate_sync(run_pipeline, max_concurrency=4)
-    report.print(include_input=False, include_output=True, include_durations=False)
+    report = asyncio.run(evaluate())
+    report.print(include_input=False, include_output=True, include_durations=False, include_error_stacktrace=True)
+    print(f"Completed: {len(report.cases)}/{len(dataset.cases)}; execution errors: {len(report.failures)}")
+    if report.failures or report.report_evaluator_failures or any(
+        case.evaluator_failures or not all(result.value for result in case.assertions.values())
+        for case in report.cases
+    ):
+        raise SystemExit(1)
