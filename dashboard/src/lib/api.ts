@@ -20,12 +20,14 @@ export async function api<T>(
   if (res.status === 401) {
     sessionStorage.removeItem(loginKey)
     if (path !== "login") location.reload()
-    throw Error("Incorrect username or password.")
+    throw Error("Tên đăng nhập hoặc mật khẩu không đúng.")
   }
   if (!res.ok) {
     const detail = (await res.json().catch(() => null))?.detail
     throw Error(
-      typeof detail === "string" ? detail : `Request failed (${res.status}).`
+      typeof detail === "string"
+        ? detail
+        : `Không thể tải dữ liệu (${res.status}). Hãy thử tải lại.`
     )
   }
   return res.json()
@@ -50,7 +52,8 @@ export function useRows<T>(path: string) {
   return {
     rows,
     setRows,
+    error,
     notice:
-      error || (!rows ? "Loading…" : !rows.length ? "No records yet." : ""),
+      error || (!rows ? "Đang tải…" : !rows.length ? "Chưa có dữ liệu." : ""),
   }
 }

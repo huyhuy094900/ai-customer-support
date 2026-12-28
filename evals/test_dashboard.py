@@ -3,6 +3,8 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
+from psycopg import OperationalError
+
 from app.main import app, settings
 
 
@@ -18,6 +20,11 @@ class DashboardTest(unittest.TestCase):
                     assert client.request(method, path).status_code == 401, path
         client.auth = ('admin', 'test-only')
         assert client.get('/api/login').json() == {'ok': True}
+        with patch('app.db.connect', side_effect=OperationalError('EADDRNOTALLOWED private-host')):
+            response = client.get('/api/events')
+            assert response.status_code == 503
+            assert 'Network Restrictions' in response.json()['detail']
+            assert 'private-host' not in response.text
         with patch('app.main.poll_once', return_value=2):
             assert client.post('/api/poll').json() == {'messages': 2}
         url = '/api/knowledge-base/5'

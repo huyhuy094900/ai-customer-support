@@ -2,7 +2,9 @@ import secrets
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from psycopg import OperationalError
 from fastapi.staticfiles import StaticFiles
 from psycopg.errors import UniqueViolation
 from pydantic import BaseModel, ConfigDict, Field
@@ -13,6 +15,14 @@ from app.poller import poll_once
 
 app = FastAPI(title="AI customer support")
 security = HTTPBasic(auto_error=False)
+
+
+@app.exception_handler(OperationalError)
+async def database_error(request, exc: OperationalError) -> JSONResponse:
+    detail = "Không thể kết nối cơ sở dữ liệu. Vui lòng thử lại sau."
+    if "EADDRNOTALLOWED" in str(exc):
+        detail = "Supabase đang chặn IP của máy chạy API. Kiểm tra Network Restrictions rồi thử lại."
+    return JSONResponse(status_code=503, content={"detail": detail})
 
 
 def require_login(credentials: HTTPBasicCredentials | None = Depends(security)) -> None:
